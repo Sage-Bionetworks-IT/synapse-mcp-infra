@@ -16,3 +16,5 @@ MONITORING:
     unhealthy_host_threshold: 1
     healthy_host_min: 1
     running_task_min: 1
+    lambda_errors_threshold: 1
+    lambda_errors_evaluation_periods: 1
