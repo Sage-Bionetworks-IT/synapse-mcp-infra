@@ -124,6 +124,13 @@ if MONITORING_CONFIG.get("enabled", False):
     )
     monitoring_stack.add_dependency(app_stack)
 
-cdk.Aspects.of(cdk_app).add(LambdaErrorAlarms(alarm_topic))
+ALARMS_CONFIG = MONITORING_CONFIG.get("alarms", {})
+cdk.Aspects.of(cdk_app).add(
+    LambdaErrorAlarms(
+        alarm_topic,
+        threshold=ALARMS_CONFIG.get("lambda_errors_threshold", 1),
+        evaluation_periods=ALARMS_CONFIG.get("lambda_errors_evaluation_periods", 1),
+    )
+)
 
 cdk_app.synth()

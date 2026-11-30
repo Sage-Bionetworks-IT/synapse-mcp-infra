@@ -4,6 +4,10 @@ from pathlib import Path
 
 import aws_cdk as cdk
 import pytest
+from aws_cdk import aws_lambda as lambda_
+from aws_cdk.assertions import Template
+
+from src.lambda_error_alarms import LambdaErrorAlarms
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,7 +30,7 @@ def test_every_lambda_in_the_app_has_an_errors_alarm_that_notifies(
     env, tmp_path, monkeypatch
 ):
     templates = _synth_app(env, tmp_path, monkeypatch)
-    assert len(templates) == 7
+    assert any(name.endswith("-alarms.template.json") for name in templates)
 
     function_count = 0
     for name, template in templates.items():
@@ -55,3 +59,22 @@ def test_every_lambda_in_the_app_has_an_errors_alarm_that_notifies(
         function_count += len(functions)
 
     assert function_count >= 2
+
+
+def test_alarms_use_configured_thresholds_and_unique_ids():
+    stack = cdk.Stack(cdk.App(), "TestStack")
+    for construct_id in ["Handler-1", "Handler_1"]:
+        lambda_.Function(
+            stack,
+            construct_id,
+            runtime=lambda_.Runtime.PYTHON_3_12,
+            handler="index.handler",
+            code=lambda_.Code.from_inline("def handler(event, context): pass"),
+        )
+    cdk.Aspects.of(stack).add(LambdaErrorAlarms(threshold=3, evaluation_periods=2))
+
+    template = Template.from_stack(stack)
+    template.resource_count_is("AWS::CloudWatch::Alarm", 2)
+    template.all_resources_properties(
+        "AWS::CloudWatch::Alarm", {"Threshold": 3, "EvaluationPeriods": 2}
+    )

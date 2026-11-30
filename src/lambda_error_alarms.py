@@ -1,4 +1,3 @@
-import re
 from typing import Optional
 
 import aws_cdk as cdk
@@ -15,7 +14,12 @@ class LambdaErrorAlarms:
     Aspect that adds an `AWS/Lambda` `Errors` alarm, keyed on `FunctionName`,
     for every `AWS::Lambda::Function` it visits, including the ones CDK
     generates for custom resources. Each alarm lives in its function's stack.
+    Each alarm sits next to its function, so its construct id cannot collide.
     Alarm and OK transitions notify `alarm_topic` when given.
+
+    The alarm fires when the function reports at least `threshold` errors in
+    each of `evaluation_periods` consecutive 5-minute periods. Raise these for
+    frequently invoked functions where only a pattern of failures matters.
 
     Apply it to the app so it runs at synth, after every stack is built.
 
@@ -24,8 +28,15 @@ class LambdaErrorAlarms:
     metric has no label (a label makes CDK emit metric math instead).
     """
 
-    def __init__(self, alarm_topic: Optional[sns.ITopic] = None) -> None:
+    def __init__(
+        self,
+        alarm_topic: Optional[sns.ITopic] = None,
+        threshold: int = 1,
+        evaluation_periods: int = 1,
+    ) -> None:
         self.alarm_topic = alarm_topic
+        self.threshold = threshold
+        self.evaluation_periods = evaluation_periods
 
     def visit(self, node: IConstruct) -> None:
         if not (
@@ -36,8 +47,8 @@ class LambdaErrorAlarms:
         stack = cdk.Stack.of(node)
         path = node.node.path.removeprefix(f"{stack.node.path}/")
         alarm = cw.Alarm(
-            stack,
-            "LambdaErrors-" + re.sub(r"[^A-Za-z0-9]+", "-", path),
+            node.node.scope,
+            f"{node.node.id}ErrorsAlarm",
             metric=cw.Metric(
                 namespace="AWS/Lambda",
                 metric_name="Errors",
@@ -45,8 +56,8 @@ class LambdaErrorAlarms:
                 statistic="Sum",
                 period=cdk.Duration.minutes(5),
             ),
-            threshold=1,
-            evaluation_periods=1,
+            threshold=self.threshold,
+            evaluation_periods=self.evaluation_periods,
             comparison_operator=cw.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
             treat_missing_data=cw.TreatMissingData.NOT_BREACHING,
             alarm_description=f"Lambda {stack.stack_name}/{path} reported errors",
